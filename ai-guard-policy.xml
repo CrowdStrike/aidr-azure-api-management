@@ -353,7 +353,7 @@
             <!-- Extract assistant message from response output array -->
             <set-variable name="assistantMessage" value="@{
               var body = (JObject)context.Variables["responseBody"];
-              var output = body["guard_output"] as JArray;
+              var output = body["output"] as JArray;
               if (output != null) {
                 foreach (var item in output) {
                   var itemType = item["type"]?.ToString();
@@ -521,7 +521,7 @@
                                 <!-- Update the response body with transformed assistant message -->
                                 <set-variable name="updatedResponseBody" value="@{
                                   var body = (JObject)context.Variables["responseBody"];
-                                  var output = body["guard_output"] as JArray;
+                                  var output = body["output"] as JArray;
                                   if (output != null) {
                                     foreach (var item in output) {
                                       var itemType = item["type"]?.ToString();
