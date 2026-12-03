@@ -2,6 +2,9 @@
   <inbound>
     <base />
 
+    <!-- Failure mode when AI Guard is unreachable or errors. -->
+    <set-variable name="aiGuardFailOpen" value="@("{{ai-guard-failure-mode}}".Trim().ToLower() == "open")" />
+
     <!-- User input. -->
     <choose>
       <when condition="@(context.Request.Body != null)">
@@ -186,7 +189,7 @@
             }" />
 
             <!-- Guard input. -->
-            <send-request mode="new" response-variable-name="aiGuardInputResponse" timeout="30" ignore-error="false">
+            <send-request mode="new" response-variable-name="aiGuardInputResponse" timeout="30" ignore-error="true">
               <set-url>@("{{ai-guard-url}}/v1/guard_chat_completions")</set-url>
               <set-method>POST</set-method>
               <set-header name="Authorization" exists-action="override">
@@ -198,7 +201,39 @@
               <set-body>@((string)context.Variables["aiGuardInputPayload"])</set-body>
             </send-request>
 
-            <set-variable name="aiGuardInputResult" value="@(((IResponse)context.Variables["aiGuardInputResponse"]).Body.As<JObject>())" />
+            <!-- Status 0 means no response (timeout or network failure). -->
+            <set-variable name="aiGuardInputStatus" value="@(context.Variables.GetValueOrDefault<IResponse>("aiGuardInputResponse")?.StatusCode ?? 0)" />
+
+            <choose>
+              <when condition="@((int)context.Variables["aiGuardInputStatus"] != 200)">
+                <trace source="AIDR Policy" severity="error">
+                  <message>@("AI Guard input check failed (status " + context.Variables["aiGuardInputStatus"] + ")")</message>
+                </trace>
+                <choose>
+                  <when condition="@(!(bool)context.Variables["aiGuardFailOpen"])">
+                    <return-response>
+                      <set-status code="502" reason="Bad Gateway" />
+                      <set-header name="Content-Type" exists-action="override">
+                        <value>application/json</value>
+                      </set-header>
+                      <set-body>@{
+                        var errorResponse = new JObject(
+                          new JProperty("error", new JObject(
+                            new JProperty("message", "AI Guard input check failed (status " + context.Variables["aiGuardInputStatus"] + ")"),
+                            new JProperty("type", "api_error"),
+                            new JProperty("code", "ai_guard_unavailable")
+                          ))
+                        );
+                        return errorResponse.ToString();
+                      }</set-body>
+                    </return-response>
+                  </when>
+                </choose>
+              </when>
+            </choose>
+
+            <!-- On fail-open, an empty result reads as neither blocked nor transformed. -->
+            <set-variable name="aiGuardInputResult" value="@((int)context.Variables["aiGuardInputStatus"] == 200 ? ((IResponse)context.Variables["aiGuardInputResponse"]).Body.As<JObject>() : new JObject())" />
 
             <!-- Check if blocked. -->
             <set-variable name="isBlocked" value="@{
@@ -345,7 +380,8 @@
 
     <!-- Guard output. -->
     <choose>
-      <when condition="@(context.Response != null && context.Response.Body != null)">
+      <!-- Only guard successful backend responses. -->
+      <when condition="@(context.Response != null && context.Response.StatusCode == 200 && context.Response.Body != null)">
         <set-variable name="responseBody" value="@(context.Response.Body.As<JObject>(preserveContent: true))" />
 
         <choose>
@@ -430,7 +466,7 @@
                 }" />
 
                 <!-- Guard output. -->
-                <send-request mode="new" response-variable-name="aiGuardOutputResponse" timeout="30" ignore-error="false">
+                <send-request mode="new" response-variable-name="aiGuardOutputResponse" timeout="30" ignore-error="true">
                   <set-url>@("{{ai-guard-url}}/v1/guard_chat_completions")</set-url>
                   <set-method>POST</set-method>
                   <set-header name="Authorization" exists-action="override">
@@ -442,7 +478,39 @@
                   <set-body>@((string)context.Variables["aiGuardOutputPayload"])</set-body>
                 </send-request>
 
-                <set-variable name="aiGuardOutputResult" value="@(((IResponse)context.Variables["aiGuardOutputResponse"]).Body.As<JObject>())" />
+                <!-- Status 0 means no response (timeout or network failure). -->
+                <set-variable name="aiGuardOutputStatus" value="@(context.Variables.GetValueOrDefault<IResponse>("aiGuardOutputResponse")?.StatusCode ?? 0)" />
+
+                <choose>
+                  <when condition="@((int)context.Variables["aiGuardOutputStatus"] != 200)">
+                    <trace source="AIDR Policy" severity="error">
+                      <message>@("AI Guard output check failed (status " + context.Variables["aiGuardOutputStatus"] + ")")</message>
+                    </trace>
+                    <choose>
+                      <when condition="@(!(bool)context.Variables["aiGuardFailOpen"])">
+                        <return-response>
+                          <set-status code="502" reason="Bad Gateway" />
+                          <set-header name="Content-Type" exists-action="override">
+                            <value>application/json</value>
+                          </set-header>
+                          <set-body>@{
+                            var errorResponse = new JObject(
+                              new JProperty("error", new JObject(
+                                new JProperty("message", "AI Guard output check failed (status " + context.Variables["aiGuardOutputStatus"] + ")"),
+                                new JProperty("type", "api_error"),
+                                new JProperty("code", "ai_guard_unavailable")
+                              ))
+                            );
+                            return errorResponse.ToString();
+                          }</set-body>
+                        </return-response>
+                      </when>
+                    </choose>
+                  </when>
+                </choose>
+
+                <!-- On fail-open, an empty result reads as neither blocked nor transformed. -->
+                <set-variable name="aiGuardOutputResult" value="@((int)context.Variables["aiGuardOutputStatus"] == 200 ? ((IResponse)context.Variables["aiGuardOutputResponse"]).Body.As<JObject>() : new JObject())" />
 
                 <!-- Check if blocked -->
                 <set-variable name="isBlocked" value="@{

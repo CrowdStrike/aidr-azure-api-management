@@ -10,6 +10,16 @@ reaches the LLM or is returned to the client.
 2. **Named Values**: Configure the following named values in the Azure API Management instance:
    - `ai-guard-url`: AI Guard URL (e.g. `https://api.eu-1.crowdstrike.com/aidr/aiguard`).
    - `ai-guard-token`: AI Guard token.
+   - `ai-guard-failure-mode`: What to do when AI Guard is unreachable or
+     returns an error (e.g. an invalid token).
+     - `closed` (recommended): block the request or response with a `502`.
+     - `open`: let traffic through unguarded and log the failure to the trace.
+
+     Any value other than `open` behaves as `closed`.
+
+   All three named values must exist before saving the policy, or Azure API
+   Management will reject it. If you are upgrading from an earlier version of
+   the policy, create `ai-guard-failure-mode` first.
 
    To configure named values:
    1. Go to your API Management instance in Azure Portal.
